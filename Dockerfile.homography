@@ -1,0 +1,4 @@
+FROM yolo26-room-analytics-yolo-worker:latest
+ENV PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    YOLO_AUTOINSTALL=false
+RUN pip install --no-cache-dir "lap>=0.5.12"

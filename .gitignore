@@ -1,0 +1,19 @@
+# Secrets: never commit (move these to the second machine by hand)
+.env
+.env.bak*
+
+# Local data: history database, snapshots, video, old corrupt copies
+data/
+labelling/frames/
+labelling/export*.json
+
+# Rebuilt on each machine
+.venv-native/
+__pycache__/
+*.pyc
+
+# Local tool and screenshot clutter
+.playwright-mcp/
+*.png
+.DS_Store
+backups/

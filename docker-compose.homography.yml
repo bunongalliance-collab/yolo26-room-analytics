@@ -1,0 +1,13 @@
+services:
+  yolo-worker:
+    image: yolo26-worker:homography-baked
+    container_name: yolo26-homography-worker
+    environment:
+      - HOMOGRAPHY_SRC=${HOMOGRAPHY_SRC:-}
+      - HOMOGRAPHY_DST=${HOMOGRAPHY_DST:-}
+      - YOLO_AUTOINSTALL=false
+      - PIP_DISABLE_PIP_VERSION_CHECK=1
+  dashboard:
+    container_name: yolo26-homography-dashboard
+    ports: !override
+      - "18080:8080"

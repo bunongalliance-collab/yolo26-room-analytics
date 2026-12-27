@@ -1,0 +1,10 @@
+<View>
+  <Header value="Frame $frame (video t=$t s). Delete boxes that are not a person or are a duplicate. Draw boxes for missed people."/>
+  <Image name="image" value="$image" zoom="true" zoomControl="true" brightnessControl="false" contrastControl="false" rotateControl="false"/>
+  <RectangleLabels name="box" toName="image">
+    <Label value="Person" background="#22c55e"/>
+  </RectangleLabels>
+  <Choices name="unsure" toName="image" choice="multiple" showInline="true">
+    <Choice value="Unsure: crowd or edge of frame"/>
+  </Choices>
+</View>
