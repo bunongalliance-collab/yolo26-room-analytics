@@ -33,7 +33,18 @@ DISPLAY_MAX_W = int(os.getenv("DISPLAY_MAX_W", "960"))
 DISPLAY_JPEG_Q = int(os.getenv("DISPLAY_JPEG_Q", "80"))
 HISTORY_SEC = 3.0
 CENSUS_INTERVAL = float(os.getenv("CENSUS_INTERVAL_SEC", "1.0"))  # seconds between tiled census passes
-DEVICE = core.DEVICE or "mps"
+def pick_device():
+    """Use the GPU the machine has: Apple MPS on a Mac, CUDA on an NVIDIA PC, otherwise CPU."""
+    if core.DEVICE:
+        return core.DEVICE
+    if torch.backends.mps.is_available():
+        return "mps"
+    if torch.cuda.is_available():
+        return "cuda:0"
+    return "cpu"
+
+
+DEVICE = pick_device()
 DISPLAY_JPG = core.SNAP_DIR / "display.jpg"
 
 
@@ -184,13 +195,20 @@ def add_census_heat(boxes, frame_w, frame_h):
 
 def acquire_single_worker_lock():
     """Only one worker may write the database. A second copy would corrupt it, so refuse to start."""
-    import fcntl
     lock_path = core.DATA_DIR / "worker.lock"
-    handle = open(lock_path, "w")
+    handle = open(lock_path, "a+")
     try:
-        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if os.name == "nt":
+            import msvcrt
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         raise SystemExit(f"Another native worker is already running (lock {lock_path}). Stop it first.")
+    handle.seek(0)
+    handle.truncate()
     handle.write(str(os.getpid()))
     handle.flush()
     return handle  # keep a reference so the lock is held for the life of the process
