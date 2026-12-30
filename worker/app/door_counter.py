@@ -41,11 +41,13 @@ def _segments_cross(a: Point, b: Point, c: Point, d: Point) -> bool:
 
 
 class DoorCounter:
-    def __init__(self, doors: List[Door], cooldown: float = 3.0, group_window: float = 1.0):
+    def __init__(self, doors: List[Door], cooldown: float = 3.0, group_window: float = 1.0,
+                 memory_sec: float = 1.0):
         self.doors = list(doors)
         self.cooldown = cooldown
         self.group_window = group_window
-        self._prev: Dict[int, Point] = {}
+        self.memory_sec = memory_sec
+        self._prev: Dict[int, Tuple[Point, float]] = {}  # track id -> (last foot point, its time)
         self._last_counted: Dict[Tuple[int, str], float] = {}
         self._recent: List[Tuple[float, str, str]] = []  # (ts, door_id, direction)
 
@@ -60,9 +62,12 @@ class DoorCounter:
     def update(self, tracks: Dict[int, Point], ts: float) -> List[CrossingEvent]:
         found: List[Tuple[int, Door, str]] = []
         for tid, cur in tracks.items():
-            prev = self._prev.get(tid)
-            if prev is None:
+            seen = self._prev.get(tid)
+            if seen is None:
                 continue
+            prev, prev_ts = seen
+            if ts - prev_ts > self.memory_sec:
+                continue  # too long unseen: the old position says nothing about this crossing
             for door in self.doors:
                 key = (tid, door.id)
                 last = self._last_counted.get(key)
@@ -87,5 +92,8 @@ class DoorCounter:
             size = sum(1 for r in self._recent if r[1] == door.id and r[2] == direction)
             events.append(CrossingEvent(door.id, direction, tid, ts, size))
 
-        self._prev = dict(tracks)
+        # Remember every track seen now, so a track missed for a frame still counts when it reappears.
+        for tid, cur in tracks.items():
+            self._prev[tid] = (cur, ts)
+        self._prev = {tid: v for tid, v in self._prev.items() if ts - v[1] <= self.memory_sec}
         return events

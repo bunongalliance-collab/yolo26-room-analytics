@@ -5,6 +5,7 @@ the last good list is returned instead.
 """
 import json
 import math
+import re
 from pathlib import Path
 from typing import List
 
@@ -32,8 +33,8 @@ def _parse(raw) -> List[Door]:
         if not isinstance(item, dict):
             raise ValueError("each door must be an object")
         door_id = item.get("id")
-        if not isinstance(door_id, str) or not door_id.strip() or len(door_id) > 64:
-            raise ValueError("door id must be a non-empty string of at most 64 characters")
+        if not isinstance(door_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", door_id):
+            raise ValueError("door id must be 1 to 64 letters, digits, underscore or hyphen")
         if door_id in seen:
             raise ValueError("door ids must be unique")
         seen.add(door_id)
