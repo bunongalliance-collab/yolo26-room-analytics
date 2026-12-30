@@ -151,7 +151,10 @@ def door_totals(conn, date=None):
         d = doors.setdefault(door_id, {"door_id": door_id, "in": 0, "out": 0})
         d[direction] += n
         building[direction] += n
-    return {"date": date, "doors": list(doors.values()), "building": building}
+    groups = conn.execute(
+        "SELECT COUNT(*) FROM door_events WHERE local_date = ? AND group_size >= 2", (date,)
+    ).fetchone()[0]
+    return {"date": date, "doors": list(doors.values()), "building": building, "group_events": groups}
 
 
 @app.get("/api/doors/today")
@@ -396,6 +399,11 @@ def index():
       <div class="card">
         <h3>Zones & Occupancy</h3>
         <div class="kv" id="zones-box">Waiting for data...</div>
+      </div>
+      <div class="card">
+        <h3>Doors Today (IN / OUT)</h3>
+        <div class="kv" id="doors-box">Waiting for data...</div>
+        <div class="kv" id="doors-days"></div>
       </div>
       <div class="card">
         <h3>Occupancy Trend</h3>
@@ -672,6 +680,22 @@ def index():
         document.getElementById('events-box').innerHTML = (d.events || []).slice(0, 12).map(e =>
           `<div class="ev">#${e.track_id} <b>${e.event}</b> ${e.zone_id} (${e.dwell_sec}s) · ${e.ts.slice(11)}</div>`
         ).join('');
+        const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+        try {
+          const [tRes, dRes] = await Promise.all([fetch('/api/doors/today', { cache: 'no-store' }), fetch('/api/doors/daily?days=7', { cache: 'no-store' })]);
+          if (tRes.ok) {
+            const t = await tRes.json();
+            const rows = (t.doors || []).map(d => `<div class="ev">${esc(d.door_id)} &nbsp; IN <b>${d.in}</b> &nbsp; OUT <b>${d.out}</b></div>`).join('');
+            document.getElementById('doors-box').innerHTML =
+              `<div class="ev"><b>Building</b> &nbsp; IN <b>${t.building.in}</b> &nbsp; OUT <b>${t.building.out}</b></div>` + (rows || '<div class="ev">No door events yet.</div>') +
+              `<div class="ev">Group crossings (2+ together): <b>${t.group_events || 0}</b></div>`;
+          }
+          if (dRes.ok) {
+            const dd = await dRes.json();
+            document.getElementById('doors-days').innerHTML = (dd.days || []).map(d =>
+              `<div class="ev">${esc(d.date)} &nbsp; IN <b>${d.in}</b> &nbsp; OUT <b>${d.out}</b></div>`).join('');
+          }
+        } catch (_) {}
         const snapBox = document.getElementById('snap-list');
         snapBox.innerHTML = '';
         for (const name of (p.snapshots || []).slice(0, 6)) {
