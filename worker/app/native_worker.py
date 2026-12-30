@@ -373,7 +373,8 @@ def run_worker():
                 door_counter = DoorCounter(doors)
             last_door_reload = now
         process_door_frame(
-            door_counter, door_writer, foot_points(xyxy, det_ids, frame_w, frame_h), now
+            door_counter, door_writer, foot_points(xyxy, det_ids, frame_w, frame_h), now,
+            frame=frame, snap_dir=core.SNAP_DIR,
         )
 
         # Census: tiled pass every CENSUS_INTERVAL seconds. It finds small and distant people,
