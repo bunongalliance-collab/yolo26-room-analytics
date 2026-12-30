@@ -1,0 +1,16 @@
+[
+  {
+    "id": "door_1",
+    "name": "Entrance (glass doors)",
+    "p1": [0.80, 0.45],
+    "p2": [0.97, 0.60],
+    "in_side": 1
+  },
+  {
+    "id": "door_2",
+    "name": "Side door (outside)",
+    "p1": [0.30, 0.40],
+    "p2": [0.36, 0.48],
+    "in_side": 1
+  }
+]
