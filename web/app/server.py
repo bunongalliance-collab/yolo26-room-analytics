@@ -8,6 +8,7 @@ import os
 import sqlite3
 import time
 import traceback
+from datetime import datetime, timedelta
 from pathlib import Path
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
@@ -133,6 +134,58 @@ def snapshots():
     SNAP_DIR.mkdir(parents=True, exist_ok=True)
     files = sorted([p.name for p in SNAP_DIR.glob("peak_*.jpg")], reverse=True)[:20]
     return {"snapshots": files}
+
+
+def door_totals(conn, date=None):
+    """IN and OUT counts per door and for the building, for one local date (today if None)."""
+    if date is None:
+        date = datetime.now().strftime("%Y-%m-%d")
+    rows = conn.execute(
+        "SELECT door_id, direction, COUNT(*) FROM door_events WHERE local_date = ? "
+        "GROUP BY door_id, direction ORDER BY door_id",
+        (date,),
+    ).fetchall()
+    doors = {}
+    building = {"in": 0, "out": 0}
+    for door_id, direction, n in rows:
+        d = doors.setdefault(door_id, {"door_id": door_id, "in": 0, "out": 0})
+        d[direction] += n
+        building[direction] += n
+    return {"date": date, "doors": list(doors.values()), "building": building}
+
+
+@app.get("/api/doors/today")
+def doors_today():
+    if not Path(DB_PATH).exists():
+        return {"date": datetime.now().strftime("%Y-%m-%d"), "doors": [], "building": {"in": 0, "out": 0}}
+    try:
+        with read_only_db() as conn:
+            return door_totals(conn, None)
+    except sqlite3.Error as e:
+        return db_unavailable(e)
+
+
+@app.get("/api/doors/daily")
+def doors_daily(days: int = 7):
+    days = max(1, min(60, days))
+    today = datetime.now().date()
+    dates = [(today - timedelta(days=i)).isoformat() for i in range(days - 1, -1, -1)]
+    if not Path(DB_PATH).exists():
+        return {"days": [{"date": d, "in": 0, "out": 0} for d in dates]}
+    try:
+        with read_only_db() as conn:
+            rows = conn.execute(
+                "SELECT local_date, direction, COUNT(*) FROM door_events WHERE local_date >= ? "
+                "GROUP BY local_date, direction",
+                (dates[0],),
+            ).fetchall()
+    except sqlite3.Error as e:
+        return db_unavailable(e)
+    counts = {d: {"in": 0, "out": 0} for d in dates}
+    for day, direction, n in rows:
+        if day in counts:
+            counts[day][direction] += n
+    return {"days": [{"date": d, "in": counts[d]["in"], "out": counts[d]["out"]} for d in dates]}
 
 
 @app.get("/api/tracks")

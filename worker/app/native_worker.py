@@ -27,6 +27,12 @@ from ultralytics import YOLO
 
 import main as core
 from person_tracker import PersonTracker, remove_duplicates
+from door_counter import DoorCounter
+from door_config import load_doors
+from door_store import DoorEventWriter, init_door_table
+
+DOORS_FILE = Path(os.getenv("DOORS_FILE", str(Path(__file__).resolve().parents[2] / "data" / "doors.json")))
+DOOR_RELOAD_SEC = 10.0
 
 HEAD_START = float(os.getenv("HEAD_START_SEC", "0.8"))
 DISPLAY_MAX_W = int(os.getenv("DISPLAY_MAX_W", "960"))
@@ -193,6 +199,42 @@ def add_census_heat(boxes, frame_w, frame_h):
         core.HEATMAP[gy, gx] = min(core.HEATMAP[gy, gx] + 0.12, 1.0)
 
 
+def foot_points(xyxy, det_ids, frame_w, frame_h):
+    """Each tracked person's foot point (bottom centre of the box), normalised to 0 to 1."""
+    points = {}
+    for box, tid in zip(xyxy, det_ids):
+        if tid is None:
+            continue
+        x = ((float(box[0]) + float(box[2])) * 0.5) / max(frame_w, 1)
+        y = float(box[3]) / max(frame_h, 1)
+        points[int(tid)] = (x, y)
+    return points
+
+
+def save_group_snapshot(frame, door_id, direction, ts, group_size, snap_dir):
+    """Save one picture of a group crossing so it can be checked against a hand count."""
+    groups = Path(snap_dir) / "groups"
+    groups.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.fromtimestamp(ts).strftime("%Y%m%d-%H%M%S")
+    target = groups / f"{stamp}_{door_id}_{direction}_{group_size}.jpg"
+    write_jpg_atomic(target, frame, quality=85)
+    return target
+
+
+def process_door_frame(counter, writer, tracks, ts, frame=None, snap_dir=None):
+    """Feed one frame's foot points to the door counter, store crossings, and audit groups."""
+    events = counter.update(tracks, ts)
+    if events:
+        writer.write(events)
+    if frame is not None and snap_dir is not None:
+        saved = set()
+        for e in events:
+            key = (e.door_id, e.direction)
+            if e.group_size >= 2 and key not in saved:
+                save_group_snapshot(frame, e.door_id, e.direction, e.ts, e.group_size, snap_dir)
+                saved.add(key)
+
+
 def acquire_single_worker_lock():
     """Only one worker may write the database. A second copy would corrupt it, so refuse to start."""
     lock_path = core.DATA_DIR / "worker.lock"
@@ -238,6 +280,11 @@ def run_worker():
     track_model = YOLO(track_path)
     census_model = track_model if census_path == track_path else YOLO(census_path)
     zones = core.load_zones()
+    init_door_table(conn)
+    doors = load_doors(DOORS_FILE, last_good=[])
+    door_counter = DoorCounter(doors)
+    door_writer = DoorEventWriter(core.DB_PATH)
+    last_door_reload = -1e9
 
     is_file = Path(core.SOURCE).exists()
     mode_name = "file" if is_file else "stream"
@@ -316,6 +363,19 @@ def run_worker():
         det_ids = assigner.assign(xyxy, conf_np, (frame_h, frame_w), pts)
         dets = Detections(xyxy, conf_np, det_ids)
         now = time.time()
+
+        # Door counting: IN/OUT crossings of the two door lines. Config is reloaded every 10 s;
+        # a bad file keeps the last good doors, and the counter is rebuilt only when they change.
+        if now - last_door_reload > DOOR_RELOAD_SEC:
+            new_doors = load_doors(DOORS_FILE, last_good=doors)
+            if new_doors != doors:
+                doors = new_doors
+                door_counter = DoorCounter(doors)
+            last_door_reload = now
+        process_door_frame(
+            door_counter, door_writer, foot_points(xyxy, det_ids, frame_w, frame_h), now,
+            frame=frame, snap_dir=core.SNAP_DIR,
+        )
 
         # Census: tiled pass every CENSUS_INTERVAL seconds. It finds small and distant people,
         # so it feeds the census count and the heatmap; it does not change the tracks.
