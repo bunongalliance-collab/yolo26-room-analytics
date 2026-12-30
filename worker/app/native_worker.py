@@ -211,11 +211,28 @@ def foot_points(xyxy, det_ids, frame_w, frame_h):
     return points
 
 
-def process_door_frame(counter, writer, tracks, ts):
-    """Feed one frame's foot points to the door counter and store any crossings."""
+def save_group_snapshot(frame, door_id, direction, ts, group_size, snap_dir):
+    """Save one picture of a group crossing so it can be checked against a hand count."""
+    groups = Path(snap_dir) / "groups"
+    groups.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.fromtimestamp(ts).strftime("%Y%m%d-%H%M%S")
+    target = groups / f"{stamp}_{door_id}_{direction}_{group_size}.jpg"
+    write_jpg_atomic(target, frame, quality=85)
+    return target
+
+
+def process_door_frame(counter, writer, tracks, ts, frame=None, snap_dir=None):
+    """Feed one frame's foot points to the door counter, store crossings, and audit groups."""
     events = counter.update(tracks, ts)
     if events:
         writer.write(events)
+    if frame is not None and snap_dir is not None:
+        saved = set()
+        for e in events:
+            key = (e.door_id, e.direction)
+            if e.group_size >= 2 and key not in saved:
+                save_group_snapshot(frame, e.door_id, e.direction, e.ts, e.group_size, snap_dir)
+                saved.add(key)
 
 
 def acquire_single_worker_lock():
