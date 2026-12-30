@@ -5,6 +5,7 @@ from pathlib import Path
 
 # Let tests import worker modules (door_counter, door_config, door_store, native_worker).
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "worker" / "app"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "web" / "app"))
 
 # The worker's config module creates its folders at import time. Point every path at a
 # temporary folder so importing it in tests never touches /app or real data.
