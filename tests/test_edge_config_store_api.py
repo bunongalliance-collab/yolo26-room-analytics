@@ -100,13 +100,3 @@ def test_dashboard_page_has_door_panel():
     html = TestClient(server.app).get("/").text
     assert 'id="doors-box"' in html and 'id="doors-days"' in html
     assert "/api/doors/today" in html and "/api/doors/daily" in html
-
-def test_totals_include_group_crossings(tmp_path):
-    db = tmp_path / "g.db"
-    conn = sqlite3.connect(db); init_door_table(conn)
-    conn.executemany(
-        "INSERT INTO door_events(ts, local_date, door_id, direction, track_id, group_size) VALUES (?,?,?,?,?,?)",
-        [(1, "2026-12-30", "door_1", "in", 1, 2), (2, "2026-12-30", "door_1", "in", 2, 2),
-         (3, "2026-12-30", "door_1", "out", 3, 1)])
-    conn.commit()
-    assert server.door_totals(conn, "2026-12-30")["group_events"] == 2

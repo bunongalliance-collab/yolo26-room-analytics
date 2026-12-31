@@ -151,10 +151,7 @@ def door_totals(conn, date=None):
         d = doors.setdefault(door_id, {"door_id": door_id, "in": 0, "out": 0})
         d[direction] += n
         building[direction] += n
-    groups = conn.execute(
-        "SELECT COUNT(*) FROM door_events WHERE local_date = ? AND group_size >= 2", (date,)
-    ).fetchone()[0]
-    return {"date": date, "doors": list(doors.values()), "building": building, "group_events": groups}
+    return {"date": date, "doors": list(doors.values()), "building": building}
 
 
 @app.get("/api/doors/today")
@@ -687,8 +684,7 @@ def index():
             const t = await tRes.json();
             const rows = (t.doors || []).map(d => `<div class="ev">${esc(d.door_id)} &nbsp; IN <b>${d.in}</b> &nbsp; OUT <b>${d.out}</b></div>`).join('');
             document.getElementById('doors-box').innerHTML =
-              `<div class="ev"><b>Building</b> &nbsp; IN <b>${t.building.in}</b> &nbsp; OUT <b>${t.building.out}</b></div>` + (rows || '<div class="ev">No door events yet.</div>') +
-              `<div class="ev">Group crossings (2+ together): <b>${t.group_events || 0}</b></div>`;
+              `<div class="ev"><b>Building</b> &nbsp; IN <b>${t.building.in}</b> &nbsp; OUT <b>${t.building.out}</b></div>` + (rows || '<div class="ev">No door events yet.</div>');
           }
           if (dRes.ok) {
             const dd = await dRes.json();
