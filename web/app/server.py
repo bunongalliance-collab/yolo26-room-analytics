@@ -18,6 +18,7 @@ SNAP_DIR = Path(os.getenv("SNAPSHOT_DIR", "/app/data/snapshots"))
 DATA_DIR = Path(DB_PATH).parent
 TRACKS_JSON = DATA_DIR / "tracks.json"
 ZONES_JSON = Path(os.getenv("ZONES_FILE", str(DATA_DIR / "zones.json")))
+DOORS_JSON = Path(os.getenv("DOORS_FILE", str(Path(__file__).resolve().parents[2] / "data" / "doors.json")))
 ALERT_CAP = int(os.getenv("ALERT_CAPACITY", "0"))
 ZONE_ID_MAX = 64
 EMPTY_TRACKS = {"ts": "", "current": 0, "tracks_count": 0, "census_count": 0, "peak": 0, "fps": 0, "aspect": 1.6667, "calibrated": False, "zones": [], "zone_counts": {}, "heatmap": [], "tracks": []}
@@ -152,6 +153,25 @@ def door_totals(conn, date=None):
         d[direction] += n
         building[direction] += n
     return {"date": date, "doors": list(doors.values()), "building": building}
+
+
+@app.get("/api/doors/layout")
+def doors_layout():
+    """Door lines for the live-video overlay. Empty list if the file is missing or unreadable."""
+    try:
+        raw = json.loads(DOORS_JSON.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    out = []
+    for d in raw if isinstance(raw, list) else []:
+        try:
+            p1, p2 = d["p1"], d["p2"]
+            out.append({"id": str(d["id"]), "name": str(d.get("name", d["id"])),
+                        "p1": [float(p1[0]), float(p1[1])], "p2": [float(p2[0]), float(p2[1])],
+                        "in_side": int(d.get("in_side", 1))})
+        except (KeyError, TypeError, ValueError, IndexError):
+            continue
+    return out
 
 
 @app.get("/api/doors/today")
@@ -333,6 +353,9 @@ def index():
     .panel.active { display: block; }
     canvas.stage, img.feed { width: 100%; height: 70vh; display: block; background: #0a0d10; border: 1px solid #222830; border-radius: 8px; touch-action: none; }
     img.feed { object-fit: contain; }
+    .feedwrap { position: relative; width: 100%; height: 70vh; }
+    .feedwrap img.feed { height: 100%; }
+    canvas.doorlines { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
     .scrub { margin-top: 8px; display: flex; gap: 10px; align-items: center; background: #14181d; border: 1px solid #222830; border-radius: 8px; padding: 8px 12px; font-size: 0.82rem; }
     .scrub input[type=range] { flex: 1; }
     .hud { position: absolute; bottom: 10px; left: 12px; font-size: 0.78rem; color: #c4ced8; background: rgba(12,15,18,0.78); padding: 4px 10px; border-radius: 5px; pointer-events: none; }
@@ -377,7 +400,10 @@ def index():
         <canvas class="stage" id="canvas2d"></canvas>
       </div>
       <div class="panel" id="panel-live">
-        <img class="feed" id="feed" src="/video.mjpeg" alt="Live video" />
+        <div class="feedwrap">
+          <img class="feed" id="feed" src="/video.mjpeg" alt="Live video" />
+          <canvas class="doorlines" id="doorlines"></canvas>
+        </div>
       </div>
 
       <div class="scrub">
@@ -733,6 +759,43 @@ def index():
       if (activeTab === 'floor2d' || showVideoFloor) refreshFloorMedia();
     }, 150);
 
+    // Door lines drawn over the live video, placed in the same 0-1 frame coordinates the worker uses.
+    let doorLayout = [];
+    async function pollDoorLayout() {
+      try { doorLayout = await (await fetch('/api/doors/layout', { cache: 'no-store' })).json(); } catch (_) {}
+    }
+    function drawDoorLines() {
+      const img = document.getElementById('feed');
+      const cv = document.getElementById('doorlines');
+      if (!img || !cv) return;
+      const w = img.clientWidth, h = img.clientHeight;
+      if (cv.width !== w) cv.width = w;
+      if (cv.height !== h) cv.height = h;
+      const ctx = cv.getContext('2d');
+      ctx.clearRect(0, 0, w, h);
+      // object-fit: contain leaves bars; map 0-1 onto the picture itself, not the box.
+      const nw = img.naturalWidth || w, nh = img.naturalHeight || h;
+      const s = Math.min(w / nw, h / nh);
+      const ox = (w - nw * s) / 2, oy = (h - nh * s) / 2;
+      const P = (p) => [ox + p[0] * nw * s, oy + p[1] * nh * s];
+      for (const d of doorLayout) {
+        const a = P(d.p1), b = P(d.p2);
+        ctx.strokeStyle = '#ff3b30'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+        // Arrow on the IN side: it points where people walking in are heading.
+        const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+        const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy) || 1;
+        let nx = -dy / len, ny = dx / len;
+        if (d.in_side === -1) { nx = -nx; ny = -ny; }
+        ctx.beginPath(); ctx.moveTo(mx, my); ctx.lineTo(mx + nx * 28, my + ny * 28); ctx.stroke();
+        ctx.fillStyle = '#ff3b30'; ctx.font = 'bold 14px sans-serif';
+        ctx.fillText(d.name, mx + 6, my - 8);
+      }
+    }
+    pollDoorLayout();
+    setInterval(pollDoorLayout, 10000);
+    setInterval(drawDoorLines, 200);
+    document.getElementById('feed').addEventListener('load', drawDoorLines);
     pollMeta();
     setInterval(pollMeta, 3000);
     connectWS();
