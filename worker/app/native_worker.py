@@ -54,6 +54,23 @@ DEVICE = pick_device()
 DISPLAY_JPG = core.SNAP_DIR / "display.jpg"
 
 
+def replace_with_retry(src, dst, attempts=10, delay=0.02) -> bool:
+    """os.replace that survives Windows sharing errors (a reader holding the file open).
+
+    Returns False after the last attempt instead of raising, so the video thread keeps running.
+    """
+    for i in range(attempts):
+        try:
+            os.replace(src, dst)
+            return True
+        except PermissionError:
+            if i == attempts - 1:
+                break
+            time.sleep(delay)
+    print(f"[display] could not replace {dst.name}, skipping this frame")
+    return False
+
+
 def write_jpg_atomic(target, frame, quality=82):
     """Write a JPEG so readers never see a partial file; temp name is unique to this process."""
     ok, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, quality])
@@ -61,7 +78,7 @@ def write_jpg_atomic(target, frame, quality=82):
         return
     tmp = target.parent / f".{target.stem}.{os.getpid()}.tmp"
     tmp.write_bytes(buf.tobytes())
-    os.replace(tmp, target)
+    replace_with_retry(tmp, target)
 
 
 def write_display(frame):
@@ -76,7 +93,7 @@ def write_display(frame):
     for target in (DISPLAY_JPG, core.RAW_JPG):
         tmp = target.parent / f".{target.stem}.{os.getpid()}.tmp"
         tmp.write_bytes(data)
-        os.replace(tmp, target)
+        replace_with_retry(tmp, target)
 
 
 ACTIVE_SOURCES = []  # every running FrameSource, so a restart can stop them all
